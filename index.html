@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Glitch Runner: No-Clip</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #0a0a0a;
+            overflow: hidden;
+            font-family: 'Courier New', monospace;
+            cursor: none;
+        }
+
+        #gameCanvas {
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        #score-display {
+            position: absolute;
+            top: 20px;
+            right: 30px;
+            color: #ff0040;
+            font-size: 28px;
+            font-weight: bold;
+            text-shadow: 0 0 10px #ff0040, 2px 2px 0 #00ffff;
+            letter-spacing: 3px;
+        }
+
+        #glitch-bar-container {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 200px;
+            height: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(0, 255, 255, 0.3);
+        }
+
+        #glitch-bar {
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(90deg, #00ffff, #ff00ff);
+            transition: width 0.1s;
+            box-shadow: 0 0 10px #00ffff;
+        }
+
+        #glitch-label {
+            position: absolute;
+            bottom: 42px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #00ffff;
+            font-size: 11px;
+            letter-spacing: 4px;
+            text-transform: uppercase;
+            opacity: 0.6;
+        }
+
+        #start-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+            pointer-events: all;
+        }
+
+        #start-screen h1 {
+            font-size: 64px;
+            color: #ff0040;
+            text-shadow: 3px 3px 0 #00ffff, -1px -1px 0 #ff00ff, 0 0 30px rgba(255, 0, 64, 0.5);
+            letter-spacing: 6px;
+            margin-bottom: 5px;
+            animation: titleGlitch 3s infinite;
+        }
+
+        #start-screen h2 {
+            font-size: 24px;
+            color: #00ffff;
+            text-shadow: 0 0 15px #00ffff;
+            letter-spacing: 12px;
+            margin-bottom: 50px;
+            opacity: 0.8;
+        }
+
+        #start-screen .instructions {
+            color: rgba(255, 255, 255, 0.5);
+            font-size: 13px;
+            letter-spacing: 3px;
+            margin-bottom: 8px;
+        }
+
+        #start-screen .start-prompt {
+            color: #ff0040;
+            font-size: 18px;
+            letter-spacing: 5px;
+            animation: blink 1s infinite;
+            margin-top: 30px;
+        }
+
+        #game-over-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+            pointer-events: all;
+            background: rgba(10, 0, 0, 0.85);
+        }
+
+        #game-over-screen h1 {
+            font-size: 52px;
+            color: #ff0040;
+            text-shadow: 3px 3px 0 #00ffff;
+            letter-spacing: 8px;
+            margin-bottom: 20px;
+        }
+
+        #final-score {
+            font-size: 28px;
+            color: #ffffff;
+            letter-spacing: 3px;
+            margin-bottom: 10px;
+        }
+
+        #high-score {
+            font-size: 16px;
+            color: #00ffff;
+            letter-spacing: 3px;
+            margin-bottom: 40px;
+            opacity: 0.7;
+        }
+
+        #game-over-screen .start-prompt {
+            color: #ff0040;
+            font-size: 18px;
+            letter-spacing: 5px;
+            animation: blink 1s infinite;
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.2; }
+        }
+
+        @keyframes titleGlitch {
+            0%, 90%, 100% { transform: translate(0); }
+            92% { transform: translate(-3px, 1px); }
+            94% { transform: translate(3px, -1px); }
+            96% { transform: translate(-1px, 2px); }
+            98% { transform: translate(2px, -2px); }
+        }
+
+        #speed-indicator {
+            position: absolute;
+            top: 55px;
+            right: 30px;
+            color: #ff00ff;
+            font-size: 14px;
+            letter-spacing: 2px;
+            opacity: 0.7;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="ui-overlay">
+        <div id="score-display">0</div>
+        <div id="speed-indicator">SPEED x1.0</div>
+        <div id="glitch-label">[ SHIFT ] GLITCH</div>
+        <div id="glitch-bar-container">
+            <div id="glitch-bar"></div>
+        </div>
+    </div>
+
+    <div id="start-screen">
+        <h1>GLITCH RUNNER</h1>
+        <h2>NO-CLIP</h2>
+        <div class="instructions">[ SPACE / UP ] JUMP</div>
+        <div class="instructions">[ SHIFT / G ] GLITCH THROUGH WALLS</div>
+        <div class="instructions">[ DOWN ] SLIDE</div>
+        <div class="start-prompt">PRESS ANY KEY TO START</div>
+    </div>
+
+    <div id="game-over-screen">
+        <h1>CRASHED</h1>
+        <div id="final-score">SCORE: 0</div>
+        <div id="high-score">BEST: 0</div>
+        <div class="start-prompt">PRESS ANY KEY TO RESTART</div>
+    </div>
+
+    <script src="game.js"></script>
+</body>
+</html>
