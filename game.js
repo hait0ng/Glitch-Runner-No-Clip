@@ -318,7 +318,7 @@ const audio = new PhonkAudio();
 let gameState = 'start'; // start, playing, dead
 let score = 0;
 let highScore = parseInt(localStorage.getItem('glitchRunnerHigh') || '0');
-let gameSpeed = 6;
+let gameSpeed = 3.5;
 let speedMultiplier = 1;
 let frameCount = 0;
 let screenShake = 0;
@@ -328,8 +328,8 @@ let screenShakeDecay = 0.9;
 const player = {
     x: 120,
     y: 0,
-    width: 30,
-    height: 50,
+    width: 36,
+    height: 54,
     vy: 0,
     grounded: true,
     sliding: false,
@@ -340,6 +340,10 @@ const player = {
     glitchDrainRate: 80,   // per second
     glitchRechargeRate: 25, // per second
     glitchCooldown: 0,
+    // Animation
+    animFrame: 0,
+    animTimer: 0,
+    runCycle: 0, // 0-7 run frames
     // Visuals
     trailPositions: [],
 };
@@ -347,8 +351,363 @@ const player = {
 const GROUND_Y = 0; // Set dynamically
 const GRAVITY = 0.7;
 const JUMP_FORCE = -14;
-const SLIDE_HEIGHT = 25;
-const NORMAL_HEIGHT = 50;
+const SLIDE_HEIGHT = 28;
+const NORMAL_HEIGHT = 54;
+
+// ============================================================
+// CYBERPUNK FEMALE CHARACTER RENDERER
+// ============================================================
+function drawCharacter(x, y, w, h, state, frame, alpha) {
+    ctx.save();
+    ctx.globalAlpha = alpha || 1;
+
+    const scale = w / 36; // base width is 36
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+
+    // State: 'run', 'jump', 'slide', 'glitch'
+    if (state === 'slide') {
+        drawCharSlide(frame);
+    } else if (state === 'jump') {
+        drawCharJump(frame);
+    } else if (state === 'glitch') {
+        drawCharGlitch(frame);
+    } else {
+        drawCharRun(frame);
+    }
+
+    ctx.restore();
+}
+
+function drawCharRun(frame) {
+    const h = 54;
+    const bobY = Math.sin(frame * Math.PI / 2) * 2;
+
+    // Hair (long, flowing cyberpunk - magenta/pink)
+    ctx.fillStyle = '#ff00aa';
+    // Main hair
+    ctx.beginPath();
+    ctx.moveTo(10, 6 + bobY);
+    ctx.quadraticCurveTo(18, -2 + bobY, 28, 4 + bobY);
+    ctx.lineTo(30, 10 + bobY);
+    // Flowing tail behind
+    const hairFlow = Math.sin(frame * Math.PI / 2) * 4;
+    ctx.lineTo(32 + hairFlow, 18 + bobY);
+    ctx.lineTo(34 + hairFlow * 1.2, 28 + bobY);
+    ctx.lineTo(30 + hairFlow * 0.8, 24 + bobY);
+    ctx.lineTo(28, 16 + bobY);
+    ctx.lineTo(8, 14 + bobY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Head
+    ctx.fillStyle = '#e8c4a0';
+    ctx.fillRect(12, 4 + bobY, 14, 14);
+
+    // Cyber visor/eye band
+    ctx.fillStyle = '#00ffff';
+    ctx.shadowColor = '#00ffff';
+    ctx.shadowBlur = 6;
+    ctx.fillRect(11, 9 + bobY, 16, 4);
+    ctx.shadowBlur = 0;
+    // Visor detail
+    ctx.fillStyle = '#004455';
+    ctx.fillRect(14, 10 + bobY, 3, 2);
+    ctx.fillRect(21, 10 + bobY, 3, 2);
+
+    // Neck
+    ctx.fillStyle = '#e8c4a0';
+    ctx.fillRect(16, 18 + bobY, 6, 3);
+
+    // Jacket/torso - cyberpunk cropped jacket
+    ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(8, 20 + bobY, 22, 14);
+    // Jacket neon trim
+    ctx.fillStyle = '#ff0040';
+    ctx.fillRect(8, 20 + bobY, 2, 14);
+    ctx.fillRect(28, 20 + bobY, 2, 14);
+    ctx.fillRect(8, 20 + bobY, 22, 2);
+    // Chest circuit lines
+    ctx.strokeStyle = '#ff004080';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(14, 24 + bobY);
+    ctx.lineTo(18, 28 + bobY);
+    ctx.lineTo(24, 26 + bobY);
+    ctx.stroke();
+
+    // Belt
+    ctx.fillStyle = '#333';
+    ctx.fillRect(9, 33 + bobY, 20, 3);
+    // Belt buckle glow
+    ctx.fillStyle = '#00ffff';
+    ctx.fillRect(17, 33 + bobY, 4, 3);
+
+    // Legs - animated running
+    const legPhase = frame * Math.PI / 2;
+    const leftLegAngle = Math.sin(legPhase) * 0.5;
+    const rightLegAngle = Math.sin(legPhase + Math.PI) * 0.5;
+
+    // Left leg
+    ctx.save();
+    ctx.translate(13, 36 + bobY);
+    ctx.rotate(leftLegAngle);
+    // Thigh
+    ctx.fillStyle = '#2a1a3e';
+    ctx.fillRect(-3, 0, 8, 10);
+    // Cyber boot
+    ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(-3, 10, 8, 8);
+    ctx.fillStyle = '#ff0040';
+    ctx.fillRect(-3, 16, 10, 2); // boot sole glow
+    ctx.restore();
+
+    // Right leg
+    ctx.save();
+    ctx.translate(22, 36 + bobY);
+    ctx.rotate(rightLegAngle);
+    ctx.fillStyle = '#2a1a3e';
+    ctx.fillRect(-3, 0, 8, 10);
+    ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(-3, 10, 8, 8);
+    ctx.fillStyle = '#ff0040';
+    ctx.fillRect(-3, 16, 10, 2);
+    ctx.restore();
+
+    // Arms animated
+    const armPhase = frame * Math.PI / 2;
+
+    // Back arm
+    ctx.save();
+    ctx.translate(10, 22 + bobY);
+    ctx.rotate(Math.sin(armPhase + Math.PI) * 0.6);
+    ctx.fillStyle = '#e8c4a0';
+    ctx.fillRect(-2, 0, 5, 12);
+    // Cyber bracer
+    ctx.fillStyle = '#333';
+    ctx.fillRect(-2, 6, 5, 4);
+    ctx.fillStyle = '#00ffff';
+    ctx.fillRect(-1, 7, 3, 2);
+    ctx.restore();
+
+    // Front arm
+    ctx.save();
+    ctx.translate(26, 22 + bobY);
+    ctx.rotate(Math.sin(armPhase) * 0.6);
+    ctx.fillStyle = '#e8c4a0';
+    ctx.fillRect(-2, 0, 5, 12);
+    ctx.fillStyle = '#333';
+    ctx.fillRect(-2, 6, 5, 4);
+    ctx.fillStyle = '#ff0040';
+    ctx.fillRect(-1, 7, 3, 2);
+    ctx.restore();
+}
+
+function drawCharJump(frame) {
+    const bobY = 0;
+
+    // Hair flying up
+    ctx.fillStyle = '#ff00aa';
+    ctx.beginPath();
+    ctx.moveTo(10, 6);
+    ctx.quadraticCurveTo(18, -4, 28, 2);
+    ctx.lineTo(32, -2);
+    ctx.lineTo(36, -6);
+    ctx.lineTo(32, 4);
+    ctx.lineTo(28, 8);
+    ctx.lineTo(8, 12);
+    ctx.closePath();
+    ctx.fill();
+
+    // Head
+    ctx.fillStyle = '#e8c4a0';
+    ctx.fillRect(12, 4, 14, 14);
+
+    // Visor
+    ctx.fillStyle = '#00ffff';
+    ctx.shadowColor = '#00ffff';
+    ctx.shadowBlur = 8;
+    ctx.fillRect(11, 9, 16, 4);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#004455';
+    ctx.fillRect(14, 10, 3, 2);
+    ctx.fillRect(21, 10, 3, 2);
+
+    // Neck
+    ctx.fillStyle = '#e8c4a0';
+    ctx.fillRect(16, 18, 6, 3);
+
+    // Torso
+    ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(8, 20, 22, 14);
+    ctx.fillStyle = '#ff0040';
+    ctx.fillRect(8, 20, 2, 14);
+    ctx.fillRect(28, 20, 2, 14);
+    ctx.fillRect(8, 20, 22, 2);
+
+    // Belt
+    ctx.fillStyle = '#333';
+    ctx.fillRect(9, 33, 20, 3);
+    ctx.fillStyle = '#00ffff';
+    ctx.fillRect(17, 33, 4, 3);
+
+    // Legs tucked (jump pose)
+    // Left leg - tucked forward
+    ctx.save();
+    ctx.translate(13, 36);
+    ctx.rotate(-0.4);
+    ctx.fillStyle = '#2a1a3e';
+    ctx.fillRect(-3, 0, 8, 9);
+    ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(-3, 9, 8, 7);
+    ctx.fillStyle = '#ff0040';
+    ctx.fillRect(-3, 14, 10, 2);
+    ctx.restore();
+
+    // Right leg - trailing behind
+    ctx.save();
+    ctx.translate(22, 36);
+    ctx.rotate(0.3);
+    ctx.fillStyle = '#2a1a3e';
+    ctx.fillRect(-3, 0, 8, 9);
+    ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(-3, 9, 8, 7);
+    ctx.fillStyle = '#ff0040';
+    ctx.fillRect(-3, 14, 10, 2);
+    ctx.restore();
+
+    // Arms spread out
+    ctx.save();
+    ctx.translate(8, 22);
+    ctx.rotate(-0.8);
+    ctx.fillStyle = '#e8c4a0';
+    ctx.fillRect(-2, 0, 5, 12);
+    ctx.fillStyle = '#333';
+    ctx.fillRect(-2, 6, 5, 4);
+    ctx.fillStyle = '#00ffff';
+    ctx.fillRect(-1, 7, 3, 2);
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(28, 22);
+    ctx.rotate(0.5);
+    ctx.fillStyle = '#e8c4a0';
+    ctx.fillRect(-2, 0, 5, 12);
+    ctx.fillStyle = '#333';
+    ctx.fillRect(-2, 6, 5, 4);
+    ctx.fillStyle = '#ff0040';
+    ctx.fillRect(-1, 7, 3, 2);
+    ctx.restore();
+}
+
+function drawCharSlide(frame) {
+    // Sliding character - turned sideways, low to ground
+    // Body is horizontal-ish, about 28px tall
+
+    // Hair trailing
+    ctx.fillStyle = '#ff00aa';
+    ctx.beginPath();
+    ctx.moveTo(6, 4);
+    ctx.quadraticCurveTo(14, -2, 22, 2);
+    const hairFlow = Math.sin(frame * 0.5) * 3;
+    ctx.lineTo(30 + hairFlow, 0);
+    ctx.lineTo(34 + hairFlow, 4);
+    ctx.lineTo(28, 8);
+    ctx.lineTo(4, 10);
+    ctx.closePath();
+    ctx.fill();
+
+    // Head (leaning forward)
+    ctx.fillStyle = '#e8c4a0';
+    ctx.fillRect(4, 4, 12, 12);
+
+    // Visor
+    ctx.fillStyle = '#00ffff';
+    ctx.shadowColor = '#00ffff';
+    ctx.shadowBlur = 6;
+    ctx.fillRect(3, 8, 14, 3);
+    ctx.shadowBlur = 0;
+
+    // Torso (leaning back)
+    ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(8, 14, 24, 10);
+    ctx.fillStyle = '#ff0040';
+    ctx.fillRect(8, 14, 24, 2);
+
+    // Legs extended forward
+    ctx.fillStyle = '#2a1a3e';
+    ctx.fillRect(0, 18, 10, 6);
+    ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(-4, 20, 8, 5);
+    ctx.fillStyle = '#ff0040';
+    ctx.fillRect(-6, 23, 10, 2);
+
+    // Trail sparks on ground
+    if (frame % 2 === 0) {
+        ctx.fillStyle = '#ff8800';
+        ctx.fillRect(28 + Math.random() * 6, 22, 3, 3);
+    }
+}
+
+function drawCharGlitch(frame) {
+    // Glitching character - fragmented, distorted
+    const sliceCount = 6;
+    const totalH = 54;
+    const sliceH = totalH / sliceCount;
+
+    for (let i = 0; i < sliceCount; i++) {
+        const offsetX = (Math.random() - 0.5) * 10;
+        const sy = i * sliceH;
+
+        ctx.save();
+        ctx.translate(offsetX, 0);
+        ctx.beginPath();
+        ctx.rect(0, sy, 36, sliceH);
+        ctx.clip();
+
+        // Draw a simplified version in each slice
+        // Alternate between red/cyan/white tint
+        const colors = ['#ff0040', '#00ffff', '#ffffff'];
+        ctx.globalAlpha = 0.5 + Math.random() * 0.4;
+
+        // Hair
+        ctx.fillStyle = '#ff00aa';
+        ctx.fillRect(10, 2, 18, 12);
+
+        // Head
+        ctx.fillStyle = colors[i % 3];
+        ctx.fillRect(12, 4, 14, 14);
+
+        // Visor
+        ctx.fillStyle = '#00ffff';
+        ctx.shadowColor = '#00ffff';
+        ctx.shadowBlur = 12;
+        ctx.fillRect(11, 9, 16, 4);
+        ctx.shadowBlur = 0;
+
+        // Body
+        ctx.fillStyle = colors[(i + 1) % 3];
+        ctx.globalAlpha = 0.4 + Math.random() * 0.3;
+        ctx.fillRect(8, 20, 22, 14);
+
+        // Legs
+        ctx.fillStyle = colors[(i + 2) % 3];
+        ctx.fillRect(10, 36, 8, 16);
+        ctx.fillRect(20, 36, 8, 16);
+
+        ctx.restore();
+    }
+
+    // Glitch scanlines over character
+    ctx.fillStyle = '#00ffff';
+    ctx.globalAlpha = 0.3;
+    for (let sy = 0; sy < totalH; sy += 3 + Math.floor(Math.random() * 3)) {
+        if (Math.random() > 0.5) {
+            ctx.fillRect(-2, sy, 40, 1);
+        }
+    }
+    ctx.globalAlpha = 1;
+}
 
 // Obstacles
 let obstacles = [];
@@ -460,17 +819,35 @@ canvas.addEventListener('touchend', (e) => {
 // ============================================================
 function createObstacle() {
     const groundY = getGroundY();
-    const types = ['wall', 'low_wall', 'tall_wall', 'overhead', 'gap', 'double'];
     const r = Math.random();
     let type;
 
-    // Weight towards harder obstacles as speed increases
-    if (r < 0.25) type = 'wall';
-    else if (r < 0.4) type = 'low_wall';
-    else if (r < 0.55) type = 'tall_wall';
-    else if (r < 0.7) type = 'overhead';
-    else if (r < 0.85) type = 'gap';
-    else type = 'double';
+    // Early game (speed < 1.3): mostly simple obstacles
+    // Mid game (1.3 - 2.0): mix in harder ones
+    // Late game (2.0+): full difficulty
+    if (speedMultiplier < 1.3) {
+        // Easy: mostly walls and low walls, no doubles
+        if (r < 0.4) type = 'wall';
+        else if (r < 0.7) type = 'low_wall';
+        else if (r < 0.85) type = 'gap';
+        else type = 'tall_wall';
+    } else if (speedMultiplier < 2.0) {
+        // Medium: introduce overhead and doubles
+        if (r < 0.25) type = 'wall';
+        else if (r < 0.4) type = 'low_wall';
+        else if (r < 0.55) type = 'tall_wall';
+        else if (r < 0.7) type = 'overhead';
+        else if (r < 0.85) type = 'gap';
+        else type = 'double';
+    } else {
+        // Hard: full mix, more doubles and tall walls
+        if (r < 0.15) type = 'wall';
+        else if (r < 0.25) type = 'low_wall';
+        else if (r < 0.4) type = 'tall_wall';
+        else if (r < 0.55) type = 'overhead';
+        else if (r < 0.7) type = 'gap';
+        else type = 'double';
+    }
 
     const baseX = canvas.width + 50;
 
@@ -499,7 +876,7 @@ function createObstacle() {
             // Pit in the ground - must jump
             return {
                 x: baseX, y: groundY, width: 70, height: 80,
-                type: 'pit', color: '#220011', glitchable: false
+                type: 'pit', color: '#ff4400', glitchable: false
             };
         case 'double':
             // Two obstacles - one must glitch, one must jump
@@ -554,7 +931,7 @@ function spawnGlitchShards(x, y) {
 // ============================================================
 function resetGame() {
     score = 0;
-    gameSpeed = 6;
+    gameSpeed = 3.5;
     speedMultiplier = 1;
     frameCount = 0;
     screenShake = 0;
@@ -572,6 +949,9 @@ function resetGame() {
     player.glitchCooldown = 0;
     player.height = NORMAL_HEIGHT;
     player.trailPositions = [];
+    player.animFrame = 0;
+    player.animTimer = 0;
+    player.runCycle = 0;
 }
 
 // ============================================================
@@ -584,10 +964,11 @@ function update(dt) {
     frameCount++;
     const groundY = getGroundY();
 
-    // Increase speed over time
-    speedMultiplier = 1 + Math.floor(score / 500) * 0.15;
+    // Increase speed over time - smooth ramp, slow early game
+    // Starts at 3.5, reaches 6 around score 2000, maxes at ~10.5 (3x)
+    speedMultiplier = 1 + (score / 3000) * 1.2;
     if (speedMultiplier > 3) speedMultiplier = 3;
-    gameSpeed = 6 * speedMultiplier;
+    gameSpeed = 3.5 * speedMultiplier;
     audio.setSpeed(speedMultiplier);
     speedIndicator.textContent = `SPEED x${speedMultiplier.toFixed(1)}`;
 
@@ -639,13 +1020,21 @@ function update(dt) {
         player.grounded = false;
     }
 
+    // Animation
+    player.animTimer += dt * gameSpeed * 0.8;
+    if (player.animTimer > 0.12) {
+        player.animTimer = 0;
+        player.runCycle = (player.runCycle + 1) % 8;
+    }
+
     // Trail
     player.trailPositions.unshift({ x: player.x, y: player.y, glitching: player.glitching });
     if (player.trailPositions.length > 8) player.trailPositions.pop();
 
     // ---- Obstacles ----
-    // Spawn
-    if (frameCount % Math.max(30, Math.floor(80 / speedMultiplier)) === 0) {
+    // Spawn - wider gaps early, tightens as speed increases
+    const spawnInterval = Math.max(35, Math.floor(120 / speedMultiplier));
+    if (frameCount % spawnInterval === 0) {
         const obs = createObstacle();
         if (obs) obstacles.push(obs);
     }
@@ -853,17 +1242,49 @@ function draw() {
     // Obstacles
     obstacles.forEach(obs => {
         if (obs.type === 'pit') {
-            // Draw pit
-            ctx.fillStyle = '#050005';
+            // Draw pit - high contrast for visibility
+            // Deep black void
+            ctx.fillStyle = '#000000';
             ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
-            ctx.strokeStyle = '#ff004080';
-            ctx.lineWidth = 1;
+
+            // Bright warning border
+            ctx.strokeStyle = '#ff4400';
+            ctx.lineWidth = 2;
+            ctx.shadowColor = '#ff4400';
+            ctx.shadowBlur = 12;
             ctx.strokeRect(obs.x, obs.y, obs.width, obs.height);
-            // Danger stripes
-            ctx.fillStyle = '#ff004030';
-            for (let s = 0; s < obs.width; s += 10) {
-                ctx.fillRect(obs.x + s, obs.y, 5, 3);
+            ctx.shadowBlur = 0;
+
+            // Hazard stripes at the top edge (yellow/red alternating)
+            for (let s = 0; s < obs.width; s += 12) {
+                ctx.fillStyle = s % 24 < 12 ? '#ffaa00' : '#ff2200';
+                ctx.fillRect(obs.x + s, obs.y - 4, 12, 4);
             }
+
+            // Inner glow lines to show depth
+            ctx.strokeStyle = '#ff220060';
+            ctx.lineWidth = 1;
+            for (let d = 6; d < obs.height; d += 10) {
+                ctx.beginPath();
+                ctx.moveTo(obs.x + 2, obs.y + d);
+                ctx.lineTo(obs.x + obs.width - 2, obs.y + d);
+                ctx.stroke();
+            }
+
+            // Danger symbol - small triangles
+            ctx.fillStyle = '#ffaa00';
+            ctx.globalAlpha = 0.7 + Math.sin(frameCount * 0.1) * 0.3;
+            const cx = obs.x + obs.width / 2;
+            ctx.beginPath();
+            ctx.moveTo(cx, obs.y + 8);
+            ctx.lineTo(cx - 6, obs.y + 20);
+            ctx.lineTo(cx + 6, obs.y + 20);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(cx - 1, obs.y + 12, 2, 5);
+            ctx.fillRect(cx - 1, obs.y + 18, 2, 2);
+            ctx.globalAlpha = 1;
         } else {
             // Solid obstacle with shattered aesthetic
             const isNearPlayer = Math.abs(obs.x - player.x) < 150;
@@ -910,71 +1331,60 @@ function draw() {
         }
     });
 
+    // Determine character state
+    let charState = 'run';
+    if (player.glitching) charState = 'glitch';
+    else if (player.sliding) charState = 'slide';
+    else if (!player.grounded) charState = 'jump';
+
     // Player trail
     player.trailPositions.forEach((pos, i) => {
-        const alpha = (1 - i / player.trailPositions.length) * 0.3;
-        ctx.globalAlpha = alpha;
+        const alpha = (1 - i / player.trailPositions.length) * 0.25;
         if (pos.glitching) {
+            // RGB split trail silhouettes
+            ctx.globalAlpha = alpha * 0.7;
             ctx.fillStyle = '#00ffff';
-            // RGB split trail
             ctx.fillRect(pos.x - 3, pos.y, player.width, player.height);
             ctx.fillStyle = '#ff00ff';
             ctx.fillRect(pos.x + 3, pos.y, player.width, player.height);
         } else {
+            ctx.globalAlpha = alpha;
             ctx.fillStyle = '#ff0040';
             ctx.fillRect(pos.x, pos.y, player.width, player.height);
         }
     });
     ctx.globalAlpha = 1;
 
-    // Player
+    // Player character
     if (gameState === 'playing' || gameState === 'start') {
         if (player.glitching) {
-            // Glitching player - RGB split, flickering
-            const flicker = Math.random() > 0.2;
+            // Draw glitch version with RGB offset copies
+            const flicker = Math.random() > 0.15;
             if (flicker) {
-                ctx.globalAlpha = 0.6;
-                ctx.fillStyle = '#ff0040';
-                ctx.fillRect(player.x - 2, player.y + 1, player.width, player.height);
-                ctx.fillStyle = '#00ffff';
-                ctx.fillRect(player.x + 2, player.y - 1, player.width, player.height);
-                ctx.globalAlpha = 0.8;
-                ctx.fillStyle = '#ffffff';
-                ctx.fillRect(player.x, player.y, player.width, player.height);
+                ctx.globalAlpha = 0.4;
+                drawCharacter(player.x - 3, player.y + 1, player.width, player.height, 'glitch', player.runCycle, 0.4);
+                ctx.globalAlpha = 0.4;
+                drawCharacter(player.x + 3, player.y - 1, player.width, player.height, 'glitch', player.runCycle, 0.4);
                 ctx.globalAlpha = 1;
+                drawCharacter(player.x, player.y, player.width, player.height, 'glitch', player.runCycle, 0.8);
 
-                // Glitch border
+                // Glitch border glow
                 ctx.strokeStyle = '#00ffff';
-                ctx.lineWidth = 2;
+                ctx.lineWidth = 1;
                 ctx.shadowColor = '#00ffff';
                 ctx.shadowBlur = 15;
-                ctx.strokeRect(player.x, player.y, player.width, player.height);
+                ctx.strokeRect(player.x - 1, player.y - 1, player.width + 2, player.height + 2);
                 ctx.shadowBlur = 0;
             }
         } else {
-            // Normal player
-            ctx.fillStyle = '#ff0040';
+            drawCharacter(player.x, player.y, player.width, player.height, charState, player.runCycle, 1);
+
+            // Neon glow beneath character
             ctx.shadowColor = '#ff0040';
             ctx.shadowBlur = 8;
+            ctx.fillStyle = 'rgba(255, 0, 64, 0.01)';
             ctx.fillRect(player.x, player.y, player.width, player.height);
             ctx.shadowBlur = 0;
-
-            // Inner detail
-            ctx.fillStyle = '#ff3366';
-            ctx.fillRect(player.x + 4, player.y + 4, player.width - 8, 3);
-            ctx.fillRect(player.x + 4, player.y + player.height - 7, player.width - 8, 3);
-
-            // Eyes/visor
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(player.x + 6, player.y + 10, player.width - 12, 5);
-            ctx.fillStyle = '#00ffff';
-            ctx.fillRect(player.x + 8, player.y + 11, 4, 3);
-            ctx.fillRect(player.x + player.width - 12, player.y + 11, 4, 3);
-
-            // Edge
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(player.x + 0.5, player.y + 0.5, player.width - 1, player.height - 1);
         }
     }
 
